@@ -1,0 +1,247 @@
+{
+  "name": "MENA - WhatsApp Lead Capture to Google Sheet",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "whatsapp-lead-capture",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "91644b4a-408b-5f3f-9972-5e62a763796b",
+      "name": "WhatsApp Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        240,
+        300
+      ],
+      "notes": "Point Meta WhatsApp Cloud API webhook here. Handle the GET verification challenge (hub.verify_token) in a separate workflow or your gateway; never hard-code the verify token in this file."
+    },
+    {
+      "parameters": {
+        "jsCode": "// Extract sender + text from a WhatsApp Cloud API payload.\nconst body = $input.first().json.body ?? $input.first().json;\nconst value = body?.entry?.[0]?.changes?.[0]?.value ?? {};\nconst msg = value.messages?.[0] ?? {};\nconst contact = value.contacts?.[0] ?? {};\nreturn [{ json: {\n  phone: msg.from ?? '',\n  name: contact.profile?.name ?? '',\n  message: msg.text?.body ?? '',\n  messageId: msg.id ?? '',\n  receivedAt: new Date().toISOString(),\n  source: 'whatsapp'\n}}];"
+      },
+      "id": "31090a41-548c-5040-8dfa-40aeb9549ba3",
+      "name": "Normalize Lead",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        460,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.phone }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty"
+              }
+            },
+            {
+              "id": "c2",
+              "leftValue": "={{ $json.message }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "5778ab1d-09af-5224-967d-dc9cd3ff2425",
+      "name": "Has Phone And Message?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        680,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "REPLACE_ME_SPREADSHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Leads",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "phone": "={{ $json.phone }}",
+            "name": "={{ $json.name }}",
+            "message": "={{ $json.message }}",
+            "source": "={{ $json.source }}",
+            "received_at": "={{ $json.receivedAt }}"
+          },
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {}
+      },
+      "id": "46054c82-c602-58a8-854a-1c5fffe80719",
+      "name": "Append Lead To Sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        900,
+        220
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": null,
+          "name": "REPLACE_ME - Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://graph.facebook.com/v21.0/REPLACE_ME_PHONE_NUMBER_ID/messages",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ messaging_product: 'whatsapp', to: $json.phone, type: 'text', text: { body: 'شكرًا لتواصلك معنا! استلمنا رسالتك وسنرد عليك قريبًا.' } }) }}",
+        "options": {}
+      },
+      "id": "482f77f0-0e5d-5933-b926-709121911fcd",
+      "name": "Send WhatsApp Ack",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1120,
+        220
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": null,
+          "name": "REPLACE_ME - WhatsApp Cloud API token"
+        }
+      },
+      "notes": "Only message users inside the 24h customer-service window or use an approved template message."
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ received: true }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "6c9fe353-77a1-5d01-ae32-e4a61524ad1b",
+      "name": "Respond OK",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1340,
+        300
+      ]
+    }
+  ],
+  "connections": {
+    "WhatsApp Webhook": {
+      "main": [
+        [
+          {
+            "node": "Normalize Lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Lead": {
+      "main": [
+        [
+          {
+            "node": "Has Phone And Message?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Phone And Message?": {
+      "main": [
+        [
+          {
+            "node": "Append Lead To Sheet",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond OK",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Append Lead To Sheet": {
+      "main": [
+        [
+          {
+            "node": "Send WhatsApp Ack",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send WhatsApp Ack": {
+      "main": [
+        [
+          {
+            "node": "Respond OK",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveExecutionProgress": true,
+    "timezone": "Africa/Cairo"
+  },
+  "staticData": null,
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false,
+    "instanceId": "REPLACE_ME"
+  },
+  "tags": [
+    {
+      "name": "mena"
+    },
+    {
+      "name": "starter-template"
+    }
+  ],
+  "_comment": "Capture WhatsApp leads into a sheet/CRM and send an acknowledgement. STARTER TEMPLATE: configure all REPLACE_ME placeholders and test with your own accounts before production use."
+}

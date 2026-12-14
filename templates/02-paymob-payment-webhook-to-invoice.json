@@ -1,0 +1,232 @@
+{
+  "name": "MENA - Paymob Payment Webhook to Invoice + Notification",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "paymob-payment-callback",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "7caeec06-b5f2-53b4-85a3-f10d5d077e3c",
+      "name": "Paymob Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        240,
+        300
+      ],
+      "notes": "Register this URL as the transaction processed callback in your Paymob dashboard (test mode first)."
+    },
+    {
+      "parameters": {
+        "jsCode": "// IMPORTANT: verify the Paymob HMAC before trusting this payload.\n// Implement the exact field order from Paymob's current HMAC docs,\n// using your HMAC secret from an environment variable / n8n credential.\n// Never paste the secret into this workflow file.\nconst body = $input.first().json.body ?? $input.first().json;\nconst obj = body.obj ?? body;\nreturn [{ json: {\n  hmacVerified: false, // <-- set true only after your HMAC check passes\n  transactionId: obj.id ?? '',\n  orderId: obj.order?.id ?? obj.order ?? '',\n  success: obj.success === true,\n  amountCents: obj.amount_cents ?? 0,\n  currency: obj.currency ?? 'EGP',\n  customerEmail: obj.billing_data?.email ?? '',\n  customerPhone: obj.billing_data?.phone_number ?? '',\n  receivedAt: new Date().toISOString()\n}}];"
+      },
+      "id": "829fcff7-a6cb-5180-a427-0e2af3cf9973",
+      "name": "Verify And Normalize",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        460,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.hmacVerified }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            },
+            {
+              "id": "c2",
+              "leftValue": "={{ $json.success }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "ea60647a-8466-5fa7-a17c-7847c2376da0",
+      "name": "Verified And Successful?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        680,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://REPLACE_ME_YOUR_API.example.com/invoices",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ order_id: $json.orderId, transaction_id: $json.transactionId, amount_cents: $json.amountCents, currency: $json.currency, email: $json.customerEmail, idempotency_key: 'paymob-' + $json.transactionId }) }}",
+        "options": {}
+      },
+      "id": "826d7c60-0ce7-5c40-8f31-92c4138b6994",
+      "name": "Create Invoice (Your API)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        900,
+        220
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": null,
+          "name": "REPLACE_ME - API key (header auth)"
+        }
+      },
+      "notes": "Make invoice creation idempotent on transaction_id: Paymob may retry callbacks."
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://graph.facebook.com/v21.0/REPLACE_ME_PHONE_NUMBER_ID/messages",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ messaging_product: 'whatsapp', to: $json.customerPhone, type: 'text', text: { body: 'تم استلام دفعتك بنجاح. رقم الطلب: ' + $json.orderId } }) }}",
+        "options": {}
+      },
+      "id": "af107a40-1279-5f27-bd3b-48c6fc43fbd4",
+      "name": "Notify Customer",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1120,
+        220
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": null,
+          "name": "REPLACE_ME - WhatsApp Cloud API token"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ received: true }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "97ad2f52-4683-56cb-9941-343f6cf88cc1",
+      "name": "Respond 200",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1340,
+        300
+      ]
+    }
+  ],
+  "connections": {
+    "Paymob Webhook": {
+      "main": [
+        [
+          {
+            "node": "Verify And Normalize",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify And Normalize": {
+      "main": [
+        [
+          {
+            "node": "Verified And Successful?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verified And Successful?": {
+      "main": [
+        [
+          {
+            "node": "Create Invoice (Your API)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond 200",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Invoice (Your API)": {
+      "main": [
+        [
+          {
+            "node": "Notify Customer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notify Customer": {
+      "main": [
+        [
+          {
+            "node": "Respond 200",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveExecutionProgress": true,
+    "timezone": "Africa/Cairo"
+  },
+  "staticData": null,
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false,
+    "instanceId": "REPLACE_ME"
+  },
+  "tags": [
+    {
+      "name": "mena"
+    },
+    {
+      "name": "starter-template"
+    }
+  ],
+  "_comment": "Handle a Paymob payment callback, create an invoice, notify the customer. STARTER TEMPLATE: configure all REPLACE_ME placeholders and test with your own accounts before production use."
+}

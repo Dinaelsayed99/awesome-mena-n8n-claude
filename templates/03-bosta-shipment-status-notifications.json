@@ -1,0 +1,205 @@
+{
+  "name": "MENA - Bosta Shipment Status WhatsApp Notifications",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 1
+            }
+          ]
+        }
+      },
+      "id": "f8bb206e-111e-5529-8812-dec4a352f52e",
+      "name": "Every Hour",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        240,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "https://app.bosta.co/api/v2/deliveries",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "page",
+              "value": "1"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "377ab8d7-61f6-5210-a581-7d48600f41a2",
+      "name": "Get Shipments (Bosta)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        460,
+        300
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": null,
+          "name": "REPLACE_ME - API key (header auth)"
+        }
+      },
+      "notes": "Check Bosta's current API docs for the exact endpoint/params for your account; adjust before use."
+    },
+    {
+      "parameters": {
+        "jsCode": "// Normalize to one item per shipment. Persist last-seen state\n// (sheet/DB) in your deployment and only emit status changes.\nconst data = $input.first().json;\nconst list = data.deliveries ?? data.data ?? data ?? [];\nconst labels = { delivered: 'تم التسليم', out_for_delivery: 'خرج للتسليم', returned: 'تم الإرجاع' };\nreturn (Array.isArray(list) ? list : []).map(s => ({ json: {\n  trackingNumber: s.trackingNumber ?? s.tracking_number ?? '',\n  status: s.state?.value ?? s.status ?? '',\n  statusAr: labels[s.state?.value ?? s.status] ?? (s.state?.value ?? s.status ?? ''),\n  customerPhone: s.receiver?.phone ?? s.customerPhone ?? '',\n  customerName: s.receiver?.firstName ?? ''\n}})).filter(i => i.json.customerPhone && i.json.status);"
+      },
+      "id": "f2d0b66b-8cf2-5599-bb32-1cd641c2d769",
+      "name": "Pick Changed Shipments",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        680,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://graph.facebook.com/v21.0/REPLACE_ME_PHONE_NUMBER_ID/messages",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ messaging_product: 'whatsapp', to: $json.customerPhone, type: 'text', text: { body: 'تحديث شحنتك ' + $json.trackingNumber + ': ' + $json.statusAr } }) }}",
+        "options": {}
+      },
+      "id": "86526f26-e0bc-56d1-80e0-a8cabe1e51dc",
+      "name": "Notify Customer On WhatsApp",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        900,
+        300
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": null,
+          "name": "REPLACE_ME - WhatsApp Cloud API token"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "REPLACE_ME_SPREADSHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "ShipmentLog",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "tracking_number": "={{ $json.trackingNumber }}",
+            "status": "={{ $json.status }}",
+            "phone": "={{ $json.customerPhone }}",
+            "notified_at": "={{ new Date().toISOString() }}"
+          },
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {}
+      },
+      "id": "61467b7a-85ae-5d9f-a4f4-efddeef772c4",
+      "name": "Log Notification",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1120,
+        300
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": null,
+          "name": "REPLACE_ME - Google Sheets account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Every Hour": {
+      "main": [
+        [
+          {
+            "node": "Get Shipments (Bosta)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Shipments (Bosta)": {
+      "main": [
+        [
+          {
+            "node": "Pick Changed Shipments",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pick Changed Shipments": {
+      "main": [
+        [
+          {
+            "node": "Notify Customer On WhatsApp",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notify Customer On WhatsApp": {
+      "main": [
+        [
+          {
+            "node": "Log Notification",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveExecutionProgress": true,
+    "timezone": "Africa/Cairo"
+  },
+  "staticData": null,
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false,
+    "instanceId": "REPLACE_ME"
+  },
+  "tags": [
+    {
+      "name": "mena"
+    },
+    {
+      "name": "starter-template"
+    }
+  ],
+  "_comment": "Poll Bosta shipments and notify customers on WhatsApp. STARTER TEMPLATE: configure all REPLACE_ME placeholders and test with your own accounts before production use."
+}

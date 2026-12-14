@@ -1,0 +1,209 @@
+{
+  "name": "MENA - COD Order Confirmation Reminder (WhatsApp)",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 30
+            }
+          ]
+        }
+      },
+      "id": "c7558277-af32-59e3-aa93-90725d39b883",
+      "name": "Every 30 Minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        240,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "https://REPLACE_ME_YOUR_STORE.example.com/api/orders",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "payment_method",
+              "value": "cod"
+            },
+            {
+              "name": "status",
+              "value": "pending_confirmation"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "e8a782ed-9b31-51e6-9af4-f1509f612bc0",
+      "name": "Get Pending COD Orders",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        460,
+        300
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": null,
+          "name": "REPLACE_ME - API key (header auth)"
+        }
+      },
+      "notes": "Adapt to your store (WooCommerce/Shopify/Salla/your API)."
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $input.first().json;\nconst orders = data.orders ?? data.data ?? data ?? [];\nconst cutoff = Date.now() - 2 * 60 * 60 * 1000;\nreturn (Array.isArray(orders) ? orders : [])\n  .filter(o => new Date(o.created_at ?? o.date_created ?? 0).getTime() < cutoff)\n  .map(o => ({ json: {\n    orderId: o.id ?? o.order_id ?? '',\n    customerName: o.customer?.name ?? o.billing?.first_name ?? '',\n    customerPhone: o.customer?.phone ?? o.billing?.phone ?? '',\n    total: o.total ?? '', currency: o.currency ?? 'EGP'\n  }}))\n  .filter(i => i.json.customerPhone);"
+      },
+      "id": "a9c9da07-2781-5622-9664-bed06b593b31",
+      "name": "Filter Unconfirmed Over 2h",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        680,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://graph.facebook.com/v21.0/REPLACE_ME_PHONE_NUMBER_ID/messages",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ messaging_product: 'whatsapp', to: $json.customerPhone, type: 'text', text: { body: 'أهلاً ' + $json.customerName + '، لتأكيد طلبك رقم ' + $json.orderId + ' (الدفع عند الاستلام ' + $json.total + ' ' + $json.currency + ') رد بـ: تأكيد. لإلغاء الطلب رد بـ: إلغاء.' } }) }}",
+        "options": {}
+      },
+      "id": "76a540b7-ff87-51c4-bf0a-5e4a9df7b632",
+      "name": "Send COD Confirmation WhatsApp",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        900,
+        300
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": null,
+          "name": "REPLACE_ME - WhatsApp Cloud API token"
+        }
+      },
+      "notes": "Outside the 24h window use an approved WhatsApp template. Cap reminders (e.g. max 2) and honor opt-outs."
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "REPLACE_ME_SPREADSHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "CodReminders",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "order_id": "={{ $json.orderId }}",
+            "phone": "={{ $json.customerPhone }}",
+            "reminded_at": "={{ new Date().toISOString() }}"
+          },
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {}
+      },
+      "id": "0ec70ba1-64c2-5144-94b7-9a75238fce85",
+      "name": "Log Reminder",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1120,
+        300
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": null,
+          "name": "REPLACE_ME - Google Sheets account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Every 30 Minutes": {
+      "main": [
+        [
+          {
+            "node": "Get Pending COD Orders",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Pending COD Orders": {
+      "main": [
+        [
+          {
+            "node": "Filter Unconfirmed Over 2h",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter Unconfirmed Over 2h": {
+      "main": [
+        [
+          {
+            "node": "Send COD Confirmation WhatsApp",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send COD Confirmation WhatsApp": {
+      "main": [
+        [
+          {
+            "node": "Log Reminder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveExecutionProgress": true,
+    "timezone": "Africa/Cairo"
+  },
+  "staticData": null,
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false,
+    "instanceId": "REPLACE_ME"
+  },
+  "tags": [
+    {
+      "name": "mena"
+    },
+    {
+      "name": "starter-template"
+    }
+  ],
+  "_comment": "Remind customers to confirm cash-on-delivery orders on WhatsApp. STARTER TEMPLATE: configure all REPLACE_ME placeholders and test with your own accounts before production use."
+}
