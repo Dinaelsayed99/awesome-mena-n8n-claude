@@ -1,0 +1,28 @@
+name: Bug report
+description: A template does not import, does not run, or is wrong
+labels: ["bug"]
+body:
+  - type: input
+    id: template
+    attributes:
+      label: Which template
+      placeholder: templates/02-paymob-payment-webhook-to-invoice.json
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens
+      description: The error text or the wrong behaviour. Do not paste credentials or customer data.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: n8n version
